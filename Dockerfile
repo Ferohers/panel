@@ -1,6 +1,9 @@
 ARG ALPINE_MIRROR=
 
-FROM node:24-alpine AS frontend-builder
+# ---------------------------------------------------------------
+# Stage 1 - Frontend (architecture-independent, built on the host)
+# ---------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-builder
 
 RUN corepack enable && corepack prepare pnpm@latest --activate
 
@@ -13,9 +16,14 @@ COPY frontend/ .
 RUN pnpm build && \
     find dist -name '*.map' -delete
 
-FROM golang:1.25-alpine AS backend-builder
+# ---------------------------------------------------------------
+# Stage 2 - Backend (cross-compiled for the target architecture)
+# ---------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS backend-builder
 
 ARG ALPINE_MIRROR
+ARG TARGETOS
+ARG TARGETARCH
 
 RUN if [ -n "$ALPINE_MIRROR" ]; then \
     sed -i "s/dl-cdn.alpinelinux.org/$ALPINE_MIRROR/g" /etc/apk/repositories; \
@@ -27,11 +35,14 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
 COPY backend/ .
-RUN CGO_ENABLED=1 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -ldflags="-s -w" \
     -trimpath \
     -o headscale-panel .
 
+# ---------------------------------------------------------------
+# Stage 3 - Runtime (built per target platform automatically by Buildx)
+# ---------------------------------------------------------------
 FROM alpine:3.20
 
 ARG ALPINE_MIRROR

@@ -14,25 +14,28 @@ build-image:
   services:
     - name: docker:dind
       alias: docker
-      command: [ "--tls=false","--host=tcp://0.0.0.0:2375"]
+      command: ["--tls=false", "--host=tcp://0.0.0.0:2375"]
   variables:
     DOCKER_TLS_CERTDIR: ""
   before_script:
     - echo "$HARBOR_PASSWORD" | docker login $HARBOR_REGISTRY --username "$HARBOR_USER" --password-stdin
+    # Install QEMU for cross-platform emulation
+    - apk add --no-cache qemu-user-static
+    # Create and use a Buildx builder with cross-platform support
+    - docker buildx create --use --name multiarch --driver docker-container
   script:
     - |
       TAG="dev-${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
       FULL_IMAGE="${HARBOR_REGISTRY}/${HARBOR_PROJECT}/${IMAGE_NAME}"
 
-      docker build \
+      docker buildx build \
         --pull \
+        --platform linux/amd64,linux/arm64 \
         --build-arg ALPINE_MIRROR=mirrors.ustc.edu.cn \
         -t "${FULL_IMAGE}:${TAG}" \
         -t "${FULL_IMAGE}:latest" \
+        --push \
         .
-
-      docker push "${FULL_IMAGE}:${TAG}"
-      docker push "${FULL_IMAGE}:latest"
   rules:
     - if: $CI_COMMIT_TAG
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

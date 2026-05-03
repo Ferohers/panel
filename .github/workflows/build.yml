@@ -4,6 +4,14 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: |
+          Custom version tag for the Docker image.
+          Defaults to dev-<branch>-<short_sha> if left empty.
+        required: false
+        type: string
 
 jobs:
   build-and-push:
@@ -36,10 +44,27 @@ jobs:
         env:
           REPO_OWNER: ${{ github.repository_owner }}
           REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.version_tag }}
+          SHORT_SHA: ${{ github.sha }}
         run: |
           OWNER_LOWER="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
           IMAGE="ghcr.io/${OWNER_LOWER}/panel"
-          VERSION_TAG="${REF_NAME#v}"
+
+          if [ -n "$INPUT_TAG" ]; then
+            # Use the user-provided tag
+            VERSION_TAG="$INPUT_TAG"
+          else
+            # Strip leading 'v' from tag refs; fall back to dev-<branch>-<sha>
+            VERSION_TAG="${REF_NAME#v}"
+            if [ "$REF_NAME" = "v${VERSION_TAG}" ] || [ "$REF_NAME" = "${VERSION_TAG}" ]; then
+              : # it's a tag like v1.2.3 → 1.2.3
+            else
+              # Not a tag push → use a dev tag
+              BRANCH="${REF_NAME}"
+              SHORT="${SHORT_SHA:0:7}"
+              VERSION_TAG="dev-${BRANCH}-${SHORT}"
+            fi
+          fi
 
           {
             echo "image=${IMAGE}"
